@@ -4,6 +4,8 @@ import { AccessToken, Tracks } from '../interfaces/StepsInterfaces';
 import Swal from 'sweetalert2'
 import withReactContent from 'sweetalert2-react-content'
 
+const API_URL = process.env.REACT_APP_API_URL || 'https://music-tag-api.onrender.com';
+
 interface GetResponseTracks {
     tracks: Tracks
 }
@@ -32,15 +34,7 @@ export const useAPISpotify = () => {
 
     const searchTrack = async (query: string) => {
 
-        axios.post('https://accounts.spotify.com/api/token', {
-            grant_type: "client_credentials",
-            client_id: "0f77648b9a024841b07f1e2e33fb626b",
-            client_secret: "2db664c593d94af9a232b43d9b1c94f7",
-        }, {
-            headers: {
-                "Content-Type": "application/x-www-form-urlencoded"
-            }
-        }).then(async (response) => {
+        axios.get<AccessToken>(`${API_URL}/token`).then(async (response) => {
             const token = response.data as AccessToken;
             setToken(token);
 
@@ -62,9 +56,9 @@ export const useAPISpotify = () => {
         form.append('file', file);
         form.append('track', query);
 
-        await axios.post('https://music-tag-api.onrender.com/file', form)
+        await axios.post(`${API_URL}/file`, form)
             .then(async (response) => {
-                await axios.get(`https://music-tag-api.onrender.com/download/${response.data}/${file.name}`, {
+                await axios.get(`${API_URL}/download/${response.data}/${file.name}`, {
                     responseType: 'blob'
                 })
                     .then((response) => {
@@ -79,7 +73,7 @@ export const useAPISpotify = () => {
                         URL.revokeObjectURL(href);
                     });
 
-                await axios.get(`https://music-tag-api.onrender.com/clean/${response.data}/${file.name}`)
+                await axios.get(`${API_URL}/clean/${response.data}/${file.name}`)
                     .then((response) => {
                         MySwal.fire({
                             icon: 'success',
