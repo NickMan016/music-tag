@@ -32,13 +32,30 @@ export const useAPISpotify = () => {
     const [_currentStep, setCurrentStep] = useState<number>(0);
     const MySwal = withReactContent(Swal);
 
-    const searchTrack = async (query: string) => {
+    // Muestra un mensaje según el error. También cierra el diálogo de "Converting File...".
+    const showError = (error: unknown) => {
+        let text = 'Something went wrong. Please try again in a minute.';
+        if (axios.isAxiosError(error) && error.response !== undefined) {
+            if (error.response.status === 404) {
+                text = 'That song was not found on Spotify.';
+            } else if (error.response.status === 400) {
+                text = 'The file or the song is not valid. Please upload an MP3 file and pick a song.';
+            }
+        }
 
-        axios.get<AccessToken>(`${API_URL}/token`).then(async (response) => {
-            const token = response.data as AccessToken;
+        MySwal.fire({
+            icon: 'error',
+            title: 'Oops...',
+            text
+        });
+    }
+
+    const searchTrack = async (query: string) => {
+        try {
+            const { data: token } = await axios.get<AccessToken>(`${API_URL}/token`);
             setToken(token);
 
-            const { data } = await axios.get<GetResponseTracks>(`https://api.spotify.com/v1/search?query=${query}&type=track`, {
+            const { data } = await axios.get<GetResponseTracks>(`https://api.spotify.com/v1/search?query=${encodeURIComponent(query)}&type=track`, {
                 headers: {
                     Authorization: `${token.token_type} ${token.access_token}`
                 }
@@ -46,9 +63,9 @@ export const useAPISpotify = () => {
 
             setTracks(data.tracks);
             setCurrentStep(1);
-
-        });
-
+        } catch (error) {
+            showError(error);
+        }
     }
 
     const convertTrack = async (file: File, query: string) => {
@@ -56,44 +73,49 @@ export const useAPISpotify = () => {
         form.append('file', file);
         form.append('track', query);
 
-        await axios.post(`${API_URL}/file`, form)
-            .then(async (response) => {
-                await axios.get(`${API_URL}/download/${response.data}/${file.name}`, {
-                    responseType: 'blob'
-                })
-                    .then((response) => {
-                        const href = URL.createObjectURL(response.data);
-                        const link = document.createElement('a');
-                        link.href = href;
-                        link.setAttribute('download', file.name);
-                        document.body.appendChild(link);
-                        link.click();
+        try {
+            const { data: id } = await axios.post<string>(`${API_URL}/file`, form);
 
-                        document.body.removeChild(link);
-                        URL.revokeObjectURL(href);
-                    });
-
-                await axios.get(`${API_URL}/clean/${response.data}/${file.name}`)
-                    .then((response) => {
-                        MySwal.fire({
-                            icon: 'success',
-                            title: 'Converted File',
-                            showConfirmButton: false,
-                            timer: 2000
-                        });
-                    });
+            const { data: blob } = await axios.get(`${API_URL}/download/${id}/${encodeURIComponent(file.name)}`, {
+                responseType: 'blob'
             });
+
+            const href = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = href;
+            link.setAttribute('download', file.name);
+            document.body.appendChild(link);
+            link.click();
+
+            document.body.removeChild(link);
+            URL.revokeObjectURL(href);
+
+            // Si la limpieza falla no afecta al usuario: ya tiene su archivo.
+            await axios.get(`${API_URL}/clean/${id}/${encodeURIComponent(file.name)}`).catch(() => undefined);
+
+            MySwal.fire({
+                icon: 'success',
+                title: 'Converted File',
+                showConfirmButton: false,
+                timer: 2000
+            });
+        } catch (error) {
+            showError(error);
+        }
     }
 
     const navigateTracks = async (url: string) => {
-        const { data } = await axios.get<GetResponseTracks>(url, {
-            headers: {
-                Authorization: `${token.token_type} ${token.access_token}`
-            }
-        });
+        try {
+            const { data } = await axios.get<GetResponseTracks>(url, {
+                headers: {
+                    Authorization: `${token.token_type} ${token.access_token}`
+                }
+            });
 
-        setTracks(data.tracks);
-
+            setTracks(data.tracks);
+        } catch (error) {
+            showError(error);
+        }
     }
 
     const clearSearch = () => {
